@@ -1,65 +1,334 @@
-import Image from "next/image";
+'use client';
+
+import { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import toast, { Toaster } from 'react-hot-toast';
+import Navigation from '@/components/Navigation';
+import TemplateSelectionNew from '@/components/TemplateSelectionNew';
+import PRDFormNew from '@/components/PRDFormNew';
+import PRDOutputNew from '@/components/PRDOutputNew';
+import LoadingProgress from '@/components/LoadingProgress';
+import { TemplateType, PRDFormData, PRDSections } from '@/types';
 
 export default function Home() {
+  const [step, setStep] = useState<'template' | 'form' | 'output'>('template');
+  const [selectedTemplate, setSelectedTemplate] = useState<TemplateType | null>(null);
+  const [generatedPRD, setGeneratedPRD] = useState<PRDSections | null>(null);
+  const [formData, setFormData] = useState<PRDFormData | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generationTime, setGenerationTime] = useState<number>(0);
+
+  const handleTemplateSelect = (template: TemplateType) => {
+    setSelectedTemplate(template);
+    setStep('form');
+  };
+
+  const handleFormSubmit = async (data: PRDFormData) => {
+    setIsGenerating(true);
+    setFormData(data);
+    
+    const generatingToast = toast.loading(
+      '🤖 AI is analyzing your inputs and generating PRD...', 
+      {
+        duration: Infinity,
+        style: {
+          background: '#EFF6FF',
+          color: '#1E40AF',
+          fontWeight: '600',
+          borderLeft: '4px solid #3B82F6',
+        },
+      }
+    );
+    
+    try {
+      const response = await fetch('/api/generate-prd', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(data),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Failed to generate PRD');
+      }
+
+      setGeneratedPRD(result.prd);
+      setGenerationTime(result.generationTimeMs);
+      toast.success(
+        `✨ Success! Your PRD has been generated in ${(result.generationTimeMs / 1000).toFixed(1)} seconds!`, 
+        { 
+          id: generatingToast,
+          duration: 5000,
+          style: {
+            background: '#ECFDF5',
+            color: '#065F46',
+            fontWeight: '600',
+            borderLeft: '4px solid #10B981',
+          },
+        }
+      );
+      setStep('output');
+    } catch (error: any) {
+      console.error('Error generating PRD:', error);
+      
+      let errorMessage = '❌ Failed to generate PRD. ';
+      if (error.message.includes('API key')) {
+        errorMessage += 'Invalid API key. Please check your configuration.';
+      } else if (error.message.includes('rate limit')) {
+        errorMessage += 'Rate limit exceeded. Please try again in a moment.';
+      } else if (error.message.includes('network')) {
+        errorMessage += 'Network error. Please check your connection.';
+      } else {
+        errorMessage += error.message || 'Please try again or contact support.';
+      }
+      
+      toast.error(errorMessage, { 
+        id: generatingToast,
+        duration: 8000,
+        style: {
+          background: '#FEF2F2',
+          color: '#991B1B',
+          fontWeight: '600',
+          borderLeft: '4px solid #EF4444',
+        },
+      });
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleStartOver = () => {
+    setStep('template');
+    setSelectedTemplate(null);
+    setGeneratedPRD(null);
+    setFormData(null);
+    setGenerationTime(0);
+  };
+
+  const handleRegenerateSection = async (
+    sectionName: keyof PRDSections,
+    additionalContext: string
+  ) => {
+    if (!generatedPRD || !formData) return;
+
+    setIsGenerating(true);
+    const regeneratingToast = toast.loading('🔄 Regenerating section with AI...', {
+      duration: Infinity,
+      style: {
+        background: '#F3E8FF',
+        color: '#6B21A8',
+        fontWeight: '600',
+        borderLeft: '4px solid #A855F7',
+      },
+    });
+    
+    try {
+      const response = await fetch('/api/regenerate-section', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sectionName,
+          additionalContext,
+          currentPRD: generatedPRD,
+          originalFormData: formData,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Failed to regenerate section');
+      }
+
+      setGeneratedPRD({
+        ...generatedPRD,
+        [sectionName]: result.section,
+      });
+      toast.success('✨ Section successfully regenerated!', { 
+        id: regeneratingToast,
+        duration: 3000,
+        style: {
+          background: '#ECFDF5',
+          color: '#065F46',
+          fontWeight: '600',
+          borderLeft: '4px solid #10B981',
+        },
+      });
+    } catch (error: any) {
+      console.error('Error regenerating section:', error);
+      toast.error(`❌ Failed to regenerate: ${error.message || 'Please try again.'}`, { 
+        id: regeneratingToast,
+        duration: 6000,
+        style: {
+          background: '#FEF2F2',
+          color: '#991B1B',
+          fontWeight: '600',
+          borderLeft: '4px solid #EF4444',
+        },
+      });
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <main className="min-h-screen bg-gradient-to-b from-white to-gray-50 dark:from-gray-950 dark:to-gray-900 relative overflow-hidden">
+      {/* Navigation */}
+      <Navigation />
+      
+      {/* Animated Background Elements */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none opacity-30 dark:opacity-20">
+        <motion.div
+          className="absolute top-20 left-10 w-72 h-72 bg-indigo-400 dark:bg-indigo-600 rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-3xl"
+          animate={{
+            x: [0, 100, 0],
+            y: [0, 50, 0],
+          }}
+          transition={{
+            duration: 20,
+            repeat: Infinity,
+            ease: "easeInOut"
+          }}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+        <motion.div
+          className="absolute top-40 right-10 w-72 h-72 bg-purple-400 dark:bg-purple-600 rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-3xl"
+          animate={{
+            x: [0, -100, 0],
+            y: [0, 100, 0],
+          }}
+          transition={{
+            duration: 15,
+            repeat: Infinity,
+            ease: "easeInOut"
+          }}
+        />
+        <motion.div
+          className="absolute -bottom-20 left-1/3 w-72 h-72 bg-pink-400 dark:bg-pink-600 rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-3xl"
+          animate={{
+            x: [0, 50, 0],
+            y: [0, -50, 0],
+          }}
+          transition={{
+            duration: 25,
+            repeat: Infinity,
+            ease: "easeInOut"
+          }}
+        />
+      </div>
+
+      <Toaster 
+        position="top-center"
+        toastOptions={{
+          duration: 5000,
+          style: {
+            background: '#fff',
+            color: '#333',
+            fontWeight: '600',
+            borderRadius: '16px',
+            padding: '20px 28px',
+            boxShadow: '0 20px 60px rgba(0,0,0,0.25)',
+            fontSize: '16px',
+            maxWidth: '600px',
+            border: '2px solid rgba(0,0,0,0.1)',
+          },
+          success: {
+            iconTheme: {
+              primary: '#10B981',
+              secondary: '#fff',
+            },
+            style: {
+              background: '#ECFDF5',
+              color: '#065F46',
+              borderLeft: '5px solid #10B981',
+            },
+          },
+          error: {
+            iconTheme: {
+              primary: '#EF4444',
+              secondary: '#fff',
+            },
+            style: {
+              background: '#FEF2F2',
+              color: '#991B1B',
+              borderLeft: '5px solid #EF4444',
+            },
+          },
+          loading: {
+            iconTheme: {
+              primary: '#3B82F6',
+              secondary: '#fff',
+            },
+            style: {
+              background: '#EFF6FF',
+              color: '#1E40AF',
+              borderLeft: '5px solid #3B82F6',
+            },
+          },
+        }}
+      />
+
+      <div className="relative z-10">
+
+        {/* Main Content with Loading Overlay */}
+        {isGenerating && <LoadingProgress />}
+        
+        <AnimatePresence mode="wait">
+          {step === 'template' && (
+            <motion.div
+              key="template"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              transition={{ duration: 0.4 }}
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+              <TemplateSelectionNew onSelect={handleTemplateSelect} />
+            </motion.div>
+          )}
+
+          {step === 'form' && selectedTemplate && (
+            <motion.div
+              key="form"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              transition={{ duration: 0.4 }}
+              className="pt-24 pb-16"
             >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+              <PRDFormNew
+                templateType={selectedTemplate}
+                onSubmit={handleFormSubmit}
+                onBack={() => setStep('template')}
+                isLoading={isGenerating}
+              />
+            </motion.div>
+          )}
+
+          {step === 'output' && generatedPRD && (
+            <motion.div
+              key="output"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              transition={{ duration: 0.4 }}
+              className="pt-24 pb-16"
+            >
+              <PRDOutputNew
+                prd={generatedPRD}
+                formData={formData!}
+                generationTime={generationTime}
+                onStartOver={handleStartOver}
+                onRegenerateSection={handleRegenerateSection}
+                isRegenerating={isGenerating}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </main>
   );
 }
